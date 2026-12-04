@@ -15,13 +15,14 @@
         <small>Panel del inspector</small>
       </div>
     </div>
-    <div class="user">Inspector <b id="inspector-id">INS-007</b></div>
+    <div class="user"><span id="inspector-nombre"></span> · <b id="inspector-id"></b></div>
   </header>
 
   <main class="layout">
-    <section class="card" id="app">
-      <!-- Paso 1 · Consultar matrícula (CU-14) -->
-      <div class="step" id="step-consulta">
+    <div class="main">
+      <!-- CU-14 · Consultar ticket con la matrícula -->
+      <section class="card">
+        <span class="tag">CU-14</span>
         <h1>Consultar matrícula</h1>
         <p class="muted">Introduce la matrícula del vehículo para comprobar su ticket del día.</p>
         <form id="form-consulta" class="row">
@@ -35,31 +36,71 @@
           <button class="chip" data-m="9012GHI">9012GHI</button>
           <button class="chip" data-m="3456JKL">3456JKL</button>
         </div>
-        <div id="resultado" class="result hidden"></div>
-      </div>
+        <div id="resultado" class="hidden"></div>
+      </section>
 
-      <!-- Paso 2 · Incidencia precargada (CU-15, pasos 1-3) -->
-      <div class="step hidden" id="step-precarga">
+      <!-- CU-15 · Registrar incidencia -->
+      <section class="card" id="card-incidencia">
+        <span class="tag">CU-15</span>
         <h1>Registrar incidencia</h1>
-        <p class="muted">Revisa los datos y confirma el registro.</p>
-        <dl class="datos">
-          <dt>Matrícula</dt><dd id="pre-matricula"></dd>
-          <dt>Motivo</dt><dd id="pre-motivo"></dd>
-          <dt>Fecha y hora</dt><dd id="pre-fecha"></dd>
-          <dt>Inspector</dt><dd id="pre-inspector"></dd>
-        </dl>
-        <div class="actions">
-          <button class="btn ghost" id="btn-cancelar">Cancelar</button>
-          <button class="btn primary" id="btn-confirmar">Confirmar incidencia</button>
-        </div>
-      </div>
 
-      <!-- Paso 3 · Resultado del registro -->
-      <div class="step hidden" id="step-final">
-        <div id="final"></div>
-        <button class="btn primary" id="btn-nueva">Nueva consulta</button>
-      </div>
-    </section>
+        <!-- Paso 1 · Formulario -->
+        <form id="form-incidencia" class="step">
+          <p class="muted" id="hint-incidencia">Solo se puede registrar una incidencia sobre una matrícula consultada que no tenga ticket válido (RF-13).</p>
+          <fieldset id="campos-incidencia" disabled>
+            <div class="grid2">
+              <label class="field">
+                <span>Matrícula</span>
+                <input type="text" id="inc-matricula" readonly placeholder="—">
+              </label>
+              <label class="field">
+                <span>Inspector</span>
+                <input type="text" id="inc-inspector" readonly>
+              </label>
+            </div>
+            <div class="field">
+              <span>Motivo de la incidencia</span>
+              <div class="motivos">
+                <label class="motivo">
+                  <input type="radio" name="motivo" value="TICKET_CADUCADO">
+                  <span><b>Ticket caducado</b><small>Tenía ticket hoy, pero ya ha vencido</small></span>
+                </label>
+                <label class="motivo">
+                  <input type="radio" name="motivo" value="NO_EXISTE_TICKET">
+                  <span><b>No existe ticket</b><small>No hay ningún ticket hoy para esta matrícula</small></span>
+                </label>
+              </div>
+              <p class="field-error hidden" id="error-motivo"></p>
+            </div>
+            <div class="actions">
+              <button type="submit" class="btn danger">Registrar incidencia</button>
+            </div>
+          </fieldset>
+        </form>
+
+        <!-- Paso 2 · Incidencia precargada: revisar y confirmar -->
+        <div class="step hidden" id="step-confirmar">
+          <p class="muted">Revisa los datos de la incidencia y confirma el registro.</p>
+          <dl class="datos">
+            <dt>Matrícula</dt><dd id="pre-matricula"></dd>
+            <dt>Motivo</dt><dd id="pre-motivo"></dd>
+            <dt>Fecha y hora</dt><dd id="pre-fecha"></dd>
+            <dt>Inspector</dt><dd id="pre-inspector"></dd>
+          </dl>
+          <div id="error-confirmar"></div>
+          <div class="actions">
+            <button class="btn ghost" id="btn-cancelar">Cancelar</button>
+            <button class="btn primary" id="btn-confirmar">Confirmar incidencia</button>
+          </div>
+        </div>
+
+        <!-- Paso 3 · Resultado -->
+        <div class="step hidden" id="step-final">
+          <div id="final"></div>
+          <button class="btn primary" id="btn-nueva">Nueva consulta</button>
+        </div>
+      </section>
+    </div>
 
     <aside class="side">
       <section class="card small">

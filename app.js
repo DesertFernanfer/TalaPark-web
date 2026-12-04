@@ -1,96 +1,196 @@
-// TalaPark · Demo CU-15 Registrar incidencia (extiende CU-14 Consultar ticket)
-// Las clases siguen los nombres y métodos del diagrama de clases del Sprint 4.
+// TalaPark · Demo CU-15 Registrar incidencia (extiende CU-14 Consultar ticket con la matrícula)
+// Clases, atributos y métodos con los mismos nombres que el diagrama de clases del Sprint 4.
+// Los números [n] del registro de actividad son los mensajes del DS-03 (CU-14) y del DS-04 (CU-15).
+
+// ------------------------------------------------------------ Enumeraciones
+const MotivoIncidencia = Object.freeze({ TICKET_CADUCADO: "TICKET_CADUCADO", NO_EXISTE_TICKET: "NO_EXISTE_TICKET" });
+const EstadoIncidencia = Object.freeze({ PENDIENTE: "PENDIENTE", PAGADA: "PAGADA", VENCIDA: "VENCIDA" });
+const EstadoTicket = Object.freeze({ VIGENTE: "VIGENTE", CADUCADO: "CADUCADO", FINALIZADO: "FINALIZADO" });
+
+const PLAZO_PAGO_DIAS = 20;     // RN-07: 20 días naturales para pagar en la app
+const REDUCCION_APP = 0.5;      // RN-07: reducción del 50 % si se paga en la app dentro del plazo
+
+// ----------------------------------------------------------------- Usuarios
+class Usuario {
+  constructor(nombre, email) { this.nombre = nombre; this.email = email; }
+}
+
+class Conductor extends Usuario {
+  constructor(nombre, email, dni, telefono, esResidente = false) {
+    super(nombre, email);
+    this.dni = dni; this.telefono = telefono; this.esResidente = esResidente;
+  }
+}
+
+class Inspector extends Usuario {
+  constructor(nombre, email, identificador) { super(nombre, email); this.identificador = identificador; }
+
+  // DS-03 · 1
+  introducirMatricula(m) {
+    log(`[1] Inspector → introducirMatricula(<b>${m.numero}</b>)`);
+    return inspeccion.consultarTicket(m, this);
+  }
+  // DS-04 · 1: el inspector elige «Registrar incidencia» con la matrícula y el motivo
+  registrarIncidencia(m, motivo) {
+    log(`[1] Inspector → registrarIncidencia(${m.numero}, ${motivo})`);
+    this.borrador = { m, motivo, fechaHora: new Date() };   // incidencia precargada (paso 2 del CU)
+    return this.borrador;
+  }
+  // DS-04 · 2: el inspector revisa los datos y confirma
+  confirmarIncidencia() {
+    log(`[2] Inspector → confirmarIncidencia()`);
+    return inspeccion.solicitarRegistro(this.borrador.m, this.borrador.motivo, this);
+  }
+}
 
 // ----------------------------------------------------------------- Entidades
 class Ticket {
-  constructor(horaFin) { this.horaFin = horaFin; }
+  constructor(idTicket, horaInicio, horaFin, importePagado) {
+    this.idTicket = idTicket; this.horaInicio = horaInicio; this.horaFin = horaFin;
+    this.importePagado = importePagado;
+    this.estado = this.estaVigente() ? EstadoTicket.VIGENTE : EstadoTicket.CADUCADO;
+  }
   estaVigente() { return new Date() < this.horaFin; }
 }
 
 class Matricula {
-  constructor(numero, ticket, conductores) {
-    this.numero = numero;
-    this.ticket = ticket;            // ticket del día (o null)
-    this.conductores = conductores;  // conductores que la tienen guardada
+  constructor(numero, marca, tipo, distintivo) {
+    this.numero = numero; this.marca = marca; this.tipo = tipo; this.distintivo = distintivo;
+    this.tickets = [];       // asociación Ticket → Matricula
+    this.conductores = [];   // conductores que la tienen guardada en su perfil
   }
-  ticketDelDia() { return this.ticket; }
-  tieneTicketVigente() { return !!this.ticket && this.ticket.estaVigente(); }
+  ticketDelDia() {
+    const hoy = new Date().toDateString();
+    const delDia = this.tickets.filter(t => t.horaInicio.toDateString() === hoy);
+    return delDia.length ? delDia[delDia.length - 1] : null;
+  }
+  tieneTicketVigente() { const t = this.ticketDelDia(); return !!t && t.estaVigente(); }
   buscarConductores() { return this.conductores; }
 }
 
 class Tarifa {
-  constructor(importeSancion) { this.importeSancion = importeSancion; }
-  obtenerImporteSancion() { return this.importeSancion; }
+  constructor(fechaEntradaVigor, importeSancion) {
+    this.fechaEntradaVigor = fechaEntradaVigor; this.importeSancion = importeSancion;
+  }
+  obtenerImporteSancion() { return this.importeSancion; }   // RF-14: sanción vigente fijada por el Ayuntamiento
 }
 
 class Incidencia {
-  static crearPendiente(m, motivo, inspector, importe) {
+  // RF-13: la incidencia se asocia a la matrícula (no al ticket) y al inspector
+  static crearPendiente(m, motivo, i, importe) {
     const inc = new Incidencia();
     inc.idIncidencia = "INC-" + String(incidencias.length + 1).padStart(4, "0");
-    inc.matricula = m.numero;
-    inc.motivo = motivo;
-    inc.inspector = inspector;
-    inc.importe = importe;
     inc.fechaHora = new Date();
-    inc.fechaLimite = new Date(Date.now() + 20 * 24 * 3600 * 1000); // RN-07
-    inc.estado = "PENDIENTE";
+    inc.motivo = motivo;
+    inc.importe = importe;
+    inc.fechaLimite = new Date(inc.fechaHora.getTime() + PLAZO_PAGO_DIAS * 24 * 3600 * 1000); // RN-07
+    inc.estado = EstadoIncidencia.PENDIENTE;
+    inc.matricula = m;
+    inc.inspector = i;
+    incidencias.push(inc);
     return inc;
   }
 }
 
+class RegistroAuditoria {
+  // RNF-11: cada consulta de matrícula queda registrada con usuario, fecha y hora y resultado
+  static registrar(u, accion, resultado) {
+    const r = new RegistroAuditoria();
+    r.fechaHora = new Date(); r.accion = accion; r.resultado = resultado; r.usuario = u;
+    auditoria.push(r);
+    return r;
+  }
+}
+
+// ------------------------------------------------------------------ Servicio
 class Notificador {
+  // RF-20: correo y push con matrícula, importe, fecha límite y enlace de pago
   avisarIncidencia(inc, conductores) {
-    conductores.forEach(c => log(`Notificador → correo y push a <b>${c}</b> (RF-20)`));
+    const reducido = inc.importe * (1 - REDUCCION_APP);
+    conductores.forEach(c => log(
+      `Notificador → correo a ${c.email} y push a <b>${c.nombre}</b>: ${inc.matricula.numero}, ` +
+      `${eur(inc.importe)} (${eur(reducido)} si paga en la app antes del ${fecha(inc.fechaLimite)}), ` +
+      `enlace talapark.es/pagar/${inc.idIncidencia}`));
+  }
+}
+
+// ---------------------------------------------- Inspeccion (coordina CU-14 y CU-15)
+class Inspeccion {
+  // DS-03 · 2
+  consultarTicket(m, inspector) {
+    log(`[2] inspección → consultarTicket(${m.numero})`);
+    const t = m.ticketDelDia();
+    log(`[3] m.ticketDelDia() = <b>${t ? t.idTicket : "ninguno"}</b>`);
+    let resultado;
+    if (!t) resultado = "NO_EXISTE_TICKET";
+    else {
+      const vigente = t.estaVigente();
+      log(`[4] t.estaVigente() = <b>${vigente}</b>`);
+      resultado = vigente ? "EN_REGLA" : "TICKET_CADUCADO";
+    }
+    RegistroAuditoria.registrar(inspector, "consulta de matrícula", resultado);
+    log(`[5] RegistroAuditoria.registrar(${inspector.identificador}, "consulta de matrícula", ${resultado})`);
+    return resultado;
+  }
+
+  // DS-04 · 3
+  solicitarRegistro(m, motivo, inspector) {
+    log(`[3] inspección → solicitarRegistro(${m.numero}, ${motivo})`);
+    const vigente = m.tieneTicketVigente();
+    log(`[4] m.tieneTicketVigente() = <b>${vigente}</b>`);
+    if (vigente) { log(`Ya tiene ticket válido → no procede la incidencia (A2)`); return null; }
+
+    const importe = tarifa.obtenerImporteSancion();
+    log(`[5] tarifa.obtenerImporteSancion() = <b>${eur(importe)}</b>`);
+    const inc = Incidencia.crearPendiente(m, motivo, inspector, importe);
+    log(`[6] «create» Incidencia.crearPendiente(...) → <b>${inc.idIncidencia}</b> ${inc.estado}, fecha límite ${fecha(inc.fechaLimite)}`);
+    const conductores = m.buscarConductores();
+    log(`[7] m.buscarConductores() = <b>${conductores.length}</b>`);
+    if (conductores.length) {
+      log(`[8] notificaciones.avisarIncidencia(${inc.idIncidencia}, conductores)`);
+      notificaciones.avisarIncidencia(inc, conductores);
+    } else {
+      log(`Sin perfil → no se avisa; se tramita por la vía ordinaria del Ayuntamiento (A1 · RN-08)`);
+    }
+    return inc;
   }
 }
 
 // ------------------------------------------------------- Datos de ejemplo
-const minutos = n => new Date(Date.now() + n * 60000);
-const bd = {
-  "1234ABC": new Matricula("1234ABC", new Ticket(minutos(45)), ["Ana López"]),        // en regla
-  "5678DEF": new Matricula("5678DEF", new Ticket(minutos(-30)), ["Luis Pérez"]),      // caducado (A1 de CU-14)
-  "9012GHI": new Matricula("9012GHI", null, []),                                      // no existe ticket, sin perfil (A1 RN-08)
-  "3456JKL": new Matricula("3456JKL", null, ["Marta Gil", "Jorge Gil"]),               // no existe ticket, 2 conductores
-};
-const tarifa = new Tarifa(60.0);
-const notificador = new Notificador();
-const incidencias = [];
-const INSPECTOR = "INS-007";
+const enMin = n => new Date(Date.now() + n * 60000);
+const ana = new Conductor("Ana López", "ana@correo.es", "12345678A", "600111222");
+const luis = new Conductor("Luis Pérez", "luis@correo.es", "23456789B", "600333444");
+const marta = new Conductor("Marta Gil", "marta@correo.es", "34567890C", "600555666");
+const jorge = new Conductor("Jorge Gil", "jorge@correo.es", "45678901D", "600777888");
 
-// ------------------------------------------------- Control: Inspeccion
-class Inspeccion {
-  consultarTicket(m) {
-    const t = m.ticketDelDia();
-    log(`inspección → m.ticketDelDia() = <b>${t ? "ticket" : "ninguno"}</b>`);
-    let resultado;
-    if (!t) resultado = "NO_EXISTE_TICKET";
-    else resultado = t.estaVigente() ? "EN_REGLA" : "TICKET_CADUCADO";
-    log(`RegistroAuditoria.registrar(${INSPECTOR}, "consulta de matrícula", ${resultado}) (RNF-11)`);
-    return resultado;
-  }
-
-  solicitarRegistro(m, motivo) {
-    if (m.tieneTicketVigente()) {
-      log(`m.tieneTicketVigente() = <b>verdadero</b> → no procede (A2)`);
-      return { tipo: "A2" };
-    }
-    const importe = tarifa.obtenerImporteSancion();
-    const inc = Incidencia.crearPendiente(m, motivo, INSPECTOR, importe);
-    incidencias.push(inc);
-    log(`Incidencia.crearPendiente(...) → <b>${inc.idIncidencia}</b> PENDIENTE`);
-    const conductores = m.buscarConductores();
-    if (conductores.length) notificador.avisarIncidencia(inc, conductores);
-    else log(`Sin conductores → vía ordinaria del Ayuntamiento (A1 · RN-08)`);
-    return { tipo: "OK", inc, avisados: conductores };
-  }
+function nuevaMatricula(numero, marca, tipo, distintivo, conductores, ticket) {
+  const m = new Matricula(numero, marca, tipo, distintivo);
+  m.conductores = conductores;
+  if (ticket) m.tickets.push(ticket);
+  return m;
 }
-const inspeccion = new Inspeccion();
+const bd = {
+  "1234ABC": nuevaMatricula("1234ABC", "Seat", "Turismo", "C", [ana], new Ticket("T-1001", enMin(-15), enMin(45), 0.85)),   // en regla
+  "5678DEF": nuevaMatricula("5678DEF", "Renault", "Turismo", "B", [luis], new Ticket("T-1002", enMin(-90), enMin(-30), 1.20)), // caducado
+  "9012GHI": nuevaMatricula("9012GHI", "Ford", "Furgoneta", "C", [], null),                                                   // sin ticket y sin perfil
+  "3456JKL": nuevaMatricula("3456JKL", "Toyota", "Turismo", "ECO", [marta, jorge], null),                                     // sin ticket, 2 conductores
+};
 
-// --------------------------------------------------- Interfaz del inspector
+const tarifa = new Tarifa(new Date(2026, 0, 1), 60.0);   // importe de sanción de ejemplo
+const notificaciones = new Notificador();
+const inspeccion = new Inspeccion();
+const inspector = new Inspector("Carmen Ruiz", "c.ruiz@ayto-talavera.es", "INS-007");
+const incidencias = [];
+const auditoria = [];
+
+// ------------------------------------------------------------------ Interfaz
 const $ = id => document.getElementById(id);
-const fmt = d => d.toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" });
+const eur = n => n.toLocaleString("es-ES", { style: "currency", currency: "EUR" });
+const fecha = d => d.toLocaleDateString("es-ES");
+const fechaHora = d => d.toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" });
 const motivoTexto = { TICKET_CADUCADO: "Ticket caducado", NO_EXISTE_TICKET: "No existe ticket" };
-let actual = null; // { m, motivo }
+
+let consulta = null;   // { m, resultado } de la última consulta (CU-14)
 
 function log(html) {
   const li = document.createElement("li");
@@ -98,90 +198,130 @@ function log(html) {
   $("log").prepend(li);
 }
 
-function mostrar(paso) {
-  ["step-consulta", "step-precarga", "step-final"].forEach(id => $(id).classList.toggle("hidden", id !== paso));
+function paso(id) {
+  ["form-incidencia", "step-confirmar", "step-final"].forEach(s => $(s).classList.toggle("hidden", s !== id));
 }
 
-function sinConexion(dondeMostrar) {
+function falloDeRed(contenedor) {
   if (!$("sim-red").checked) return false;
   log(`<b>Fallo de red</b> (E1)`);
-  dondeMostrar.innerHTML = `<div class="result err"><h3>Fallo de red</h3><p>No hay conexión con el servidor. Inténtalo de nuevo.</p></div>`;
-  dondeMostrar.classList.remove("hidden");
+  contenedor.innerHTML = `<div class="result err"><h3>Fallo de red</h3><p>No hay conexión con el servidor. Vuelve a intentarlo cuando se recupere.</p></div>`;
+  contenedor.classList.remove("hidden");
   return true;
 }
 
-// CU-14: introducirMatricula(m) → consultarTicket(m)
+// Activa o bloquea el apartado «Registrar incidencia» según el resultado de la consulta
+function prepararFormulario() {
+  const puede = consulta && consulta.resultado !== "EN_REGLA";
+  $("campos-incidencia").disabled = !puede;
+  $("card-incidencia").classList.toggle("bloqueada", !puede);
+  $("inc-matricula").value = puede ? consulta.m.numero : "";
+  $("error-motivo").classList.add("hidden");
+  document.querySelectorAll('input[name="motivo"]').forEach(r => {
+    r.checked = puede && r.value === consulta.resultado;   // motivo precargado con el de la consulta
+  });
+  $("hint-incidencia").textContent = puede
+    ? "La matrícula no tiene ticket válido. Revisa el motivo y pulsa «Registrar incidencia»."
+    : "Solo se puede registrar una incidencia sobre una matrícula consultada que no tenga ticket válido (RF-13).";
+  paso("form-incidencia");
+}
+
+// CU-14 · Consultar matrícula
 $("form-consulta").addEventListener("submit", e => {
   e.preventDefault();
   const numero = $("input-matricula").value.trim().toUpperCase();
   const res = $("resultado");
-  log(`Inspector → introducirMatricula(<b>${numero}</b>)`);
-  if (sinConexion(res)) return;
+  consulta = null;
+  if (falloDeRed(res)) { prepararFormulario(); return; }
 
-  const m = bd[numero] || new Matricula(numero, null, []);
-  const r = inspeccion.consultarTicket(m);
+  const m = bd[numero] || (bd[numero] = nuevaMatricula(numero, "—", "—", "SIN_DISTINTIVO", [], null));
+  const resultado = inspector.introducirMatricula(m);
   res.classList.remove("hidden");
 
-  if (r === "EN_REGLA") {
-    res.innerHTML = `<div class="result ok"><h3>En regla</h3><p>${numero} tiene un ticket vigente hasta las ${m.ticket.horaFin.toLocaleTimeString("es-ES", { timeStyle: "short" })}.</p></div>`;
-    actual = null;
-    return;
+  if (resultado === "EN_REGLA") {
+    const t = m.ticketDelDia();
+    res.innerHTML = `<div class="result ok"><h3>En regla</h3><p>${numero} tiene el ticket ${t.idTicket} vigente hasta las ${t.horaFin.toLocaleTimeString("es-ES", { timeStyle: "short" })}.</p></div>`;
+  } else {
+    res.innerHTML = `<div class="result warn"><h3>Sin ticket válido</h3><p>${numero} · ${motivoTexto[resultado].toLowerCase()}. Puedes registrar una incidencia en el apartado de abajo.</p></div>`;
   }
-  actual = { m, motivo: r };
-  res.innerHTML = `
-    <div class="result warn">
-      <h3>Sin ticket válido: ${motivoTexto[r].toLowerCase()}</h3>
-      <p>Puedes registrar una incidencia sobre esta matrícula.</p>
-      <button class="btn danger" id="btn-registrar">Registrar incidencia</button>
-    </div>`;
-  $("btn-registrar").addEventListener("click", registrarIncidencia);
+  consulta = { m, resultado };
+  prepararFormulario();
+  if (resultado !== "EN_REGLA") $("card-incidencia").scrollIntoView({ behavior: "smooth", block: "start" });
 });
 
-// CU-15 paso 1-2: registrarIncidencia(m, motivo) → incidencia precargada
-function registrarIncidencia() {
-  log(`Inspector → registrarIncidencia(${actual.m.numero}, ${actual.motivo})`);
-  $("pre-matricula").textContent = actual.m.numero;
-  $("pre-motivo").textContent = motivoTexto[actual.motivo];
-  $("pre-fecha").textContent = fmt(new Date());
-  $("pre-inspector").textContent = INSPECTOR;
-  mostrar("step-precarga");
-}
-
-// CU-15 paso 3-7: confirmarIncidencia() → solicitarRegistro(m, motivo)
-$("btn-confirmar").addEventListener("click", () => {
-  log(`Inspector → confirmarIncidencia()`);
-  const final = $("final");
-  mostrar("step-final");
-  if (sinConexion(final)) return;
-
-  if ($("sim-paga").checked) {   // simula que el conductor paga mientras tanto
-    actual.m.ticket = new Ticket(minutos(60));
-  }
-  const r = inspeccion.solicitarRegistro(actual.m, actual.motivo);
-
-  if (r.tipo === "A2") {
-    final.innerHTML = `<div class="result ok"><h3>No se registra</h3><p>El conductor ya ha regularizado su situación.</p></div>`;
+// CU-15 · paso 1-2: elegir motivo y pulsar «Registrar incidencia» → incidencia precargada
+$("form-incidencia").addEventListener("submit", e => {
+  e.preventDefault();
+  const elegido = document.querySelector('input[name="motivo"]:checked');
+  const error = $("error-motivo");
+  if (!elegido) {
+    error.textContent = "Elige el motivo de la incidencia.";
+    error.classList.remove("hidden");
     return;
   }
-  const inc = r.inc;
-  const aviso = r.avisados.length
-    ? `Se ha avisado por correo y push a ${r.avisados.join(" y ")}.`
-    : `La matrícula no está en ningún perfil: se tramita por la vía ordinaria del Ayuntamiento.`;
+  // RF-13: el motivo debe corresponder a lo que ha dado la consulta
+  if (elegido.value !== consulta.resultado) {
+    error.textContent = consulta.resultado === "TICKET_CADUCADO"
+      ? "Esta matrícula tiene un ticket hoy, pero caducado: el motivo es «Ticket caducado»."
+      : "Esta matrícula no tiene ningún ticket hoy: el motivo es «No existe ticket».";
+    error.classList.remove("hidden");
+    return;
+  }
+  error.classList.add("hidden");
+
+  const b = inspector.registrarIncidencia(consulta.m, elegido.value);
+  $("pre-matricula").textContent = b.m.numero;
+  $("pre-motivo").textContent = motivoTexto[b.motivo];
+  $("pre-fecha").textContent = fechaHora(b.fechaHora);
+  $("pre-inspector").textContent = `${inspector.nombre} (${inspector.identificador})`;
+  $("error-confirmar").innerHTML = "";
+  paso("step-confirmar");
+});
+
+// CU-15 · pasos 3-7: confirmar → solicitarRegistro
+$("btn-confirmar").addEventListener("click", () => {
+  if (falloDeRed($("error-confirmar"))) return;   // E1: no se registra; se puede reintentar
+  if ($("sim-paga").checked) {                     // A2: el conductor paga entre la consulta y la confirmación
+    consulta.m.tickets.push(new Ticket("T-" + (2000 + incidencias.length), new Date(), enMin(60), 1.20));
+    log(`(simulación) El conductor paga un ticket nuevo para ${consulta.m.numero}`);
+  }
+  const inc = inspector.confirmarIncidencia();
+  const final = $("final");
+  paso("step-final");
+
+  if (!inc) {
+    final.innerHTML = `<div class="result ok"><h3>No procede la incidencia</h3><p>El conductor ya ha regularizado su situación: ${consulta.m.numero} tiene un ticket válido. No se ha registrado nada.</p></div>`;
+    return;
+  }
+  const conductores = inc.matricula.buscarConductores();
+  const aviso = conductores.length
+    ? `Se ha enviado un correo y una notificación push a ${conductores.map(c => c.nombre).join(" y ")} con el importe, la fecha límite y el enlace de pago (RF-20).`
+    : `La matrícula no está guardada en ningún perfil: no se avisa a nadie y se tramita por la vía ordinaria del Ayuntamiento (RN-08).`;
   final.innerHTML = `
     <div class="result ok">
       <h3>Incidencia registrada · ${inc.idIncidencia}</h3>
-      <p>${inc.matricula} · ${motivoTexto[inc.motivo]} · ${inc.importe.toLocaleString("es-ES", { style: "currency", currency: "EUR" })} · fecha límite ${inc.fechaLimite.toLocaleDateString("es-ES")}</p>
+      <dl class="datos compact">
+        <dt>Matrícula</dt><dd>${inc.matricula.numero}</dd>
+        <dt>Motivo</dt><dd>${motivoTexto[inc.motivo]}</dd>
+        <dt>Fecha y hora</dt><dd>${fechaHora(inc.fechaHora)}</dd>
+        <dt>Inspector</dt><dd>${inc.inspector.identificador}</dd>
+        <dt>Sanción vigente</dt><dd>${eur(inc.importe)} · ${eur(inc.importe * (1 - REDUCCION_APP))} si se paga en la app</dd>
+        <dt>Fecha límite</dt><dd>${fecha(inc.fechaLimite)} (${PLAZO_PAGO_DIAS} días, RN-07)</dd>
+        <dt>Estado</dt><dd>Pendiente</dd>
+      </dl>
       <p>${aviso}</p>
     </div>`;
   pintarLista();
 });
 
-$("btn-cancelar").addEventListener("click", () => mostrar("step-consulta"));
+$("btn-cancelar").addEventListener("click", () => { log("Inspector cancela el registro"); paso("form-incidencia"); });
 $("btn-nueva").addEventListener("click", () => {
+  consulta = null;
   $("input-matricula").value = "";
   $("resultado").classList.add("hidden");
-  mostrar("step-consulta");
+  prepararFormulario();
   $("input-matricula").focus();
+  window.scrollTo({ top: 0, behavior: "smooth" });
 });
 document.querySelectorAll(".chip").forEach(b => b.addEventListener("click", () => {
   $("input-matricula").value = b.dataset.m;
@@ -190,8 +330,12 @@ document.querySelectorAll(".chip").forEach(b => b.addEventListener("click", () =
 
 function pintarLista() {
   $("lista").innerHTML = incidencias.slice().reverse().map(i =>
-    `<li><span class="badge">${i.estado}</span><b>${i.matricula}</b> · ${motivoTexto[i.motivo]}<br>
-     <span class="muted">${i.idIncidencia} · ${fmt(i.fechaHora)}</span></li>`).join("");
+    `<li><span class="badge">${i.estado}</span><b>${i.matricula.numero}</b> · ${motivoTexto[i.motivo]}<br>
+     <span class="muted">${i.idIncidencia} · ${eur(i.importe)} · límite ${fecha(i.fechaLimite)}</span></li>`).join("");
 }
 
-log("Sesión iniciada · inspector " + INSPECTOR);
+$("inspector-nombre").textContent = inspector.nombre;
+$("inspector-id").textContent = inspector.identificador;
+$("inc-inspector").value = `${inspector.nombre} (${inspector.identificador})`;
+prepararFormulario();
+log(`Sesión iniciada · inspector ${inspector.identificador}`);
