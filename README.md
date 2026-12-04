@@ -3,11 +3,12 @@
 Demo web sencilla (HTML, CSS y JavaScript, sin dependencias) del caso de uso **CU-15 Registrar incidencia**, que extiende a **CU-14 Consultar ticket con la matrícula**. Proyecto de Ingeniería del Software I · Grupo E3-L1.
 
 ## Cómo usarla
-1. Introduce una matrícula (o pulsa una de ejemplo) y pulsa **Consultar** (CU-14).
-2. Si sale «Sin ticket válido», se activa el apartado **Registrar incidencia** (CU-15) con la matrícula y el inspector ya rellenos y el motivo precargado. Revisa el motivo (*Ticket caducado* o *No existe ticket*) y pulsa **Registrar incidencia**.
-3. Revisa los datos de la incidencia y pulsa **Confirmar incidencia**.
+Hay dos formas de registrar una incidencia:
 
-Si la matrícula tiene ticket vigente, el apartado queda bloqueado. Si se elige un motivo que no corresponde a la consulta, la demo lo indica y no deja continuar (RF-13).
+- **Desde la consulta (CU-14):** escribe la matrícula arriba y pulsa **Consultar**. Si sale «Sin ticket válido», el apartado **Registrar incidencia** se rellena con la matrícula y el motivo. Pulsa **Registrar incidencia** y después **Confirmar incidencia**.
+- **Directamente en el apartado (CU-15):** escribe la matrícula, elige el motivo (*Ticket caducado* o *No existe ticket*) y pulsa **Registrar incidencia**. Como el CU-15 extiende al CU-14, la demo consulta primero el ticket del día de esa matrícula. Después pide que confirmes.
+
+La demo no deja registrar la incidencia (RF-13) si la matrícula tiene un formato no válido (debe tener 4 números y 3 letras), si tiene un ticket vigente o si el motivo no corresponde a lo que ha dado la consulta.
 
 | Matrícula | Qué ocurre |
 |---|---|

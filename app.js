@@ -59,6 +59,7 @@ class Matricula {
     this.tickets = [];       // asociación Ticket → Matricula
     this.conductores = [];   // conductores que la tienen guardada en su perfil
   }
+  validarFormato() { return /^[0-9]{4}[A-Z]{3}$/.test(this.numero); }   // formato actual: 4 cifras y 3 letras
   ticketDelDia() {
     const hoy = new Date().toDateString();
     const delDia = this.tickets.filter(t => t.horaInicio.toDateString() === hoy);
@@ -210,64 +211,80 @@ function falloDeRed(contenedor) {
   return true;
 }
 
-// Activa o bloquea el apartado «Registrar incidencia» según el resultado de la consulta
+// Rellena el apartado «Registrar incidencia» con la matrícula y el motivo de la última consulta
 function prepararFormulario() {
-  const puede = consulta && consulta.resultado !== "EN_REGLA";
-  $("campos-incidencia").disabled = !puede;
-  $("card-incidencia").classList.toggle("bloqueada", !puede);
-  $("inc-matricula").value = puede ? consulta.m.numero : "";
-  $("error-motivo").classList.add("hidden");
+  const sinTicket = consulta && consulta.resultado !== "EN_REGLA";
+  $("inc-matricula").value = consulta ? consulta.m.numero : "";
+  ocultarError();
   document.querySelectorAll('input[name="motivo"]').forEach(r => {
-    r.checked = puede && r.value === consulta.resultado;   // motivo precargado con el de la consulta
+    r.checked = !!sinTicket && r.value === consulta.resultado;   // motivo precargado con el de la consulta
   });
-  $("hint-incidencia").textContent = puede
-    ? "La matrícula no tiene ticket válido. Revisa el motivo y pulsa «Registrar incidencia»."
-    : "Solo se puede registrar una incidencia sobre una matrícula consultada que no tenga ticket válido (RF-13).";
   paso("form-incidencia");
 }
 
-// CU-14 · Consultar matrícula
-$("form-consulta").addEventListener("submit", e => {
-  e.preventDefault();
-  const numero = $("input-matricula").value.trim().toUpperCase();
+function mostrarError(texto) { $("error-motivo").textContent = texto; $("error-motivo").classList.remove("hidden"); }
+function ocultarError() { $("error-motivo").classList.add("hidden"); }
+
+const normalizar = v => v.replace(/[\s-]/g, "").toUpperCase();
+
+// CU-14 · Consultar ticket con la matrícula. Devuelve { m, resultado } o null si hay fallo de red (E1)
+function consultar(numero) {
   const res = $("resultado");
-  consulta = null;
-  if (falloDeRed(res)) { prepararFormulario(); return; }
+  $("input-matricula").value = numero;
+  if (falloDeRed(res)) return null;
 
   const m = bd[numero] || (bd[numero] = nuevaMatricula(numero, "—", "—", "SIN_DISTINTIVO", [], null));
   const resultado = inspector.introducirMatricula(m);
   res.classList.remove("hidden");
-
   if (resultado === "EN_REGLA") {
     const t = m.ticketDelDia();
     res.innerHTML = `<div class="result ok"><h3>En regla</h3><p>${numero} tiene el ticket ${t.idTicket} vigente hasta las ${t.horaFin.toLocaleTimeString("es-ES", { timeStyle: "short" })}.</p></div>`;
   } else {
-    res.innerHTML = `<div class="result warn"><h3>Sin ticket válido</h3><p>${numero} · ${motivoTexto[resultado].toLowerCase()}. Puedes registrar una incidencia en el apartado de abajo.</p></div>`;
+    res.innerHTML = `<div class="result warn"><h3>Sin ticket válido: ${motivoTexto[resultado].toLowerCase()}</h3><p>${numero} no tiene ticket válido. Puedes registrar una incidencia en el apartado «Registrar incidencia».</p></div>`;
   }
-  consulta = { m, resultado };
+  return { m, resultado };
+}
+
+function formatoValido(numero) { return new Matricula(numero).validarFormato(); }
+
+$("form-consulta").addEventListener("submit", e => {
+  e.preventDefault();
+  const numero = normalizar($("input-matricula").value);
+  if (!formatoValido(numero)) {
+    $("resultado").innerHTML = `<div class="result err"><h3>Matrícula no válida</h3><p>Escribe 4 números y 3 letras, por ejemplo 5678DEF.</p></div>`;
+    $("resultado").classList.remove("hidden");
+    return;
+  }
+  consulta = consultar(numero);
   prepararFormulario();
-  if (resultado !== "EN_REGLA") $("card-incidencia").scrollIntoView({ behavior: "smooth", block: "start" });
+  if (consulta && consulta.resultado !== "EN_REGLA") $("card-incidencia").scrollIntoView({ behavior: "smooth", block: "start" });
 });
 
-// CU-15 · paso 1-2: elegir motivo y pulsar «Registrar incidencia» → incidencia precargada
+// CU-15 · pasos 1-2: matrícula + motivo y «Registrar incidencia» → incidencia precargada
 $("form-incidencia").addEventListener("submit", e => {
   e.preventDefault();
+  ocultarError();
+  const numero = normalizar($("inc-matricula").value);
+  $("inc-matricula").value = numero;
+  if (!formatoValido(numero)) return mostrarError("Escribe una matrícula válida: 4 números y 3 letras, por ejemplo 5678DEF.");
+
   const elegido = document.querySelector('input[name="motivo"]:checked');
-  const error = $("error-motivo");
-  if (!elegido) {
-    error.textContent = "Elige el motivo de la incidencia.";
-    error.classList.remove("hidden");
-    return;
+  if (!elegido) return mostrarError("Elige el motivo de la incidencia.");
+
+  // CU-15 extiende a CU-14: si esta matrícula no se ha consultado todavía, se consulta ahora
+  if (!consulta || consulta.m.numero !== numero) {
+    consulta = consultar(numero);
+    if (!consulta) return mostrarError("Fallo de red: no se ha podido comprobar la matrícula. Vuelve a intentarlo.");
   }
-  // RF-13: el motivo debe corresponder a lo que ha dado la consulta
+  if (consulta.resultado === "EN_REGLA")
+    return mostrarError(`${numero} tiene un ticket vigente: está en regla y no se puede registrar una incidencia (RF-13).`);
+
+  // RF-13: el motivo tiene que ser el que ha dado la consulta
   if (elegido.value !== consulta.resultado) {
-    error.textContent = consulta.resultado === "TICKET_CADUCADO"
-      ? "Esta matrícula tiene un ticket hoy, pero caducado: el motivo es «Ticket caducado»."
-      : "Esta matrícula no tiene ningún ticket hoy: el motivo es «No existe ticket».";
-    error.classList.remove("hidden");
-    return;
+    return mostrarError(consulta.resultado === "TICKET_CADUCADO"
+      ? `${numero} tiene un ticket hoy, pero caducado: el motivo es «Ticket caducado».`
+      : `${numero} no tiene ningún ticket hoy: el motivo es «No existe ticket».`);
   }
-  error.classList.add("hidden");
 
   const b = inspector.registrarIncidencia(consulta.m, elegido.value);
   $("pre-matricula").textContent = b.m.numero;

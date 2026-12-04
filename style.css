@@ -171,7 +171,7 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .field > span { font-size: 13px; font-weight: 600; color: var(--muted); }
 .field input[type="text"] { font-size: 15px; letter-spacing: normal; text-transform: none; padding: 10px 12px; }
 .field input[readonly] { background: #fafbfe; color: var(--text); }
-#inc-matricula { font-family: ui-monospace, monospace; letter-spacing: .1em; font-weight: 600; }
+#inc-matricula { font-family: ui-monospace, monospace; letter-spacing: .1em; font-weight: 600; text-transform: uppercase; }
 
 .motivos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .motivo {

@@ -46,12 +46,12 @@
 
         <!-- Paso 1 · Formulario -->
         <form id="form-incidencia" class="step">
-          <p class="muted" id="hint-incidencia">Solo se puede registrar una incidencia sobre una matrícula consultada que no tenga ticket válido (RF-13).</p>
-          <fieldset id="campos-incidencia" disabled>
+          <p class="muted" id="hint-incidencia">Escribe la matrícula, elige el motivo y pulsa «Registrar incidencia». Antes de registrarla, el sistema comprueba su ticket del día (CU-14).</p>
+          <fieldset id="campos-incidencia">
             <div class="grid2">
               <label class="field">
                 <span>Matrícula</span>
-                <input type="text" id="inc-matricula" readonly placeholder="—">
+                <input type="text" id="inc-matricula" placeholder="Ej. 5678DEF" maxlength="7" autocomplete="off">
               </label>
               <label class="field">
                 <span>Inspector</span>
